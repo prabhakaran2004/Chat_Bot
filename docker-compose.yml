@@ -1,0 +1,36 @@
+version: '3.9'
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: drugbot
+      POSTGRES_PASSWORD: drugbot
+      POSTGRES_DB: drugbot
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+  server:
+    build: ./server
+    environment:
+      DATABASE_URL: postgresql+psycopg2://drugbot:drugbot@db:5432/drugbot
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENFDA_API_KEY: ${OPENFDA_API_KEY}
+      HOST: 0.0.0.0
+      PORT: 12001
+    ports:
+      - "12001:12001"
+    depends_on:
+      - db
+  client:
+    image: node:20
+    working_dir: /app
+    volumes:
+      - ./client:/app
+    command: bash -lc "npm install && npm run dev"
+    ports:
+      - "12000:12000"
+    environment:
+      - VITE_API_BASE=http://localhost:12001
+volumes:
+  db_data:
