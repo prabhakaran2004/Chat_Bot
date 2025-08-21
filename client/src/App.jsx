@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import Voice from './Voice.jsx'
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -7,6 +8,7 @@ function Message({m}){
     <div style={{marginBottom:16}}>
       <div style={{fontWeight:'bold'}}>{m.role === 'user' ? 'You' : 'Bot'}</div>
       <div>{m.text}</div>
+      {m.role==='assistant' && <Voice text={m.text} />}
       {m.sources?.length ? (
         <ul>
           {m.sources.map((s,i)=> (
@@ -56,6 +58,22 @@ export default function App(){
     }
   }
 
+  async function exportPdf(){
+    const lastUser = [...messages].reverse().find(m=>m.role==='user')
+    if(!lastUser) return
+    const r = await fetch(`${API_BASE}/export/pdf`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({query:lastUser.text, mode, language})
+    })
+    const blob = await r.blob()
+    const url = window.URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'drug_info.pdf'
+    a.click()
+    window.URL.revokeObjectURL(url)
+  }
+
   return (
     <div style={{maxWidth:800, margin:'0 auto', padding:16, fontFamily:'system-ui, sans-serif'}}>
       <h2>Drug Info Chatbot</h2>
@@ -71,6 +89,7 @@ export default function App(){
           <option value="hi">Hindi</option>
           <option value="zh">Chinese</option>
         </select>
+        <button onClick={exportPdf} disabled={!messages.length}>Export PDF</button>
       </div>
       <div style={{border:'1px solid #ddd', borderRadius:8, padding:16, minHeight:300}}>
         {messages.map((m,i)=> <Message key={i} m={m} />)}

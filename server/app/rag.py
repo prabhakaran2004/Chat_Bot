@@ -1,10 +1,10 @@
 from typing import Dict, List
 import os
-import httpx
 
 from app.config import get_settings
 from app.connectors.fda import search_label
 from app.connectors.pubmed import search_pubmed
+from app.connectors.drugscom import fetch_drug_page
 
 settings = get_settings()
 
@@ -12,9 +12,9 @@ SYSTEM_PATIENT = "You are a medical assistant for patients. Explain in simple te
 SYSTEM_DOCTOR = "You are a clinical assistant for healthcare professionals. Provide evidence-based, detailed guidance with dosing ranges, contraindications, and monitoring. Cite sources as [n] with URL list at the end."
 
 async def gather_context(query: str) -> List[Dict]:
-    # naive parallel fetch: FDA label + PubMed summaries
-    labels = await search_label(query, limit=3)
-    pubs = await search_pubmed(query, retmax=5)
+    labels = await search_label(query, limit=2)
+    pubs = await search_pubmed(query, retmax=3)
+    drugs = await fetch_drug_page(query)
     sources = []
     for l in labels:
         url = l.get("url", "https://open.fda.gov/apis/drug/label/")
@@ -30,25 +30,27 @@ async def gather_context(query: str) -> List[Dict]:
         sources.append({"title": title, "url": url, "content": content})
     for p in pubs:
         sources.append({"title": p.get("title"), "url": p.get("url"), "content": p.get("title", "")})
+    if drugs:
+        sources.append(drugs)
     return sources
 
 async def llm_generate(prompt: str) -> str:
-    # Use OpenAI if key present, else simple fallback summarizer
     api_key = settings.openai_api_key
     if not api_key:
-        return prompt[:1800]
+        # fallback: return prompt tail to show context processed
+        tail = prompt.split("Question:")[-1]
+        return tail[:1800]
     import openai
     openai.api_key = api_key
     resp = await openai.ChatCompletion.acreate(
         model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-        messages=[{"role": "user", "content": prompt}],
+        messages=[{"role": "system", "content": "You are a helpful medical assistant."}, {"role": "user", "content": prompt}],
         temperature=0.2,
     )
     return resp.choices[0].message["content"]
 
 async def answer_query(query: str, mode: str = "patient", language: str = "en") -> Dict:
     sources = await gather_context(query)
-    # Build citations list and compact context
     citation_lines = []
     context_chunks = []
     for i, s in enumerate(sources, start=1):
