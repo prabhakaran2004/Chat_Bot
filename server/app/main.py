@@ -1,5 +1,6 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import List, Optional, Literal
 
@@ -7,6 +8,7 @@ from app.config import get_settings
 from app.rag import answer_query
 from app.connectors.alerts import fetch_latest_alerts
 from app.db import init_db, log_query
+from app.pdf import generate_pdf
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name)
@@ -46,6 +48,17 @@ async def ask(req: AskRequest):
         # include any matching alerts
         alerts = await fetch_latest_alerts()
         return AskResponse(answer=result["answer"], sources=result["sources"], alerts=alerts)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/export/pdf")
+async def export_pdf(req: AskRequest):
+    try:
+        result = await answer_query(req.query, mode=req.mode, language=req.language)
+        pdf_bytes = generate_pdf("Drug Info Response", result["answer"])
+        return StreamingResponse(iter([pdf_bytes]), media_type="application/pdf", headers={
+            "Content-Disposition": "attachment; filename=drug_info.pdf"
+        })
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
